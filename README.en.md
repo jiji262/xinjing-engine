@@ -27,6 +27,7 @@ Write a single JS question bank and get an editorial xuan-paper quiz site with 1
   <a href="#quick-start">Quick Start</a> ·
   <a href="#authoring-your-own-tests">Authoring Tests</a> ·
   <a href="#security--privacy">Security &amp; Privacy</a> ·
+  <a href="#friendly-links">Friendly Links</a> ·
   <a href="#contributors--acknowledgments">Contributors &amp; Acknowledgments</a>
 </p>
 
@@ -293,6 +294,14 @@ PRs for fixes, original demo banks, UX refinements, or security hardening are we
 node scripts/check-css.mjs && node scripts/validate-bank.mjs --strict
 python3 -B backend/test_api.py
 ```
+
+---
+
+## Friendly Links
+
+| Community / Site | Description | URL |
+| --- | --- | --- |
+| **[LINUX DO](https://linux.do)** | Sincere, friendly, united, and professional Chinese developer community | https://linux.do |
 
 ---
 
