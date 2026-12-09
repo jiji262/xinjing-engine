@@ -30,6 +30,13 @@ node scripts/check-css.mjs              # 样式括号成对
 node scripts/validate-bank.mjs --strict # 题库注册、题量、维度均衡、计分字段、内容禁词
 python3 -B -m py_compile backend/app.py
 python3 -B backend/test_api.py          # 后端集成测试
+python3 -B backend/test_retention.py    # 过期限流记录清理
+node --test tests/scoring.cjs           # 13 种计分模型
+
+# 浏览器回归需要已安装的 Google Chrome，测试依赖可放在临时目录
+xj_test_deps=$(mktemp -d)
+npm install --prefix "$xj_test_deps" --no-save --ignore-scripts playwright-core@1.56.1
+NODE_PATH="$xj_test_deps/node_modules" node --test tests/browser.cjs
 ```
 
 CI 会在每个 PR 上运行同样的检查。

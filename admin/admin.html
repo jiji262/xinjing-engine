@@ -62,6 +62,11 @@
     </div>
 
     <div id="ambigBox" class="card" hidden></div>
+    <nav id="pager" hidden aria-label="评价分页">
+      <button id="prevPage" type="button">上一页</button>
+      <span id="pageInfo" aria-live="polite"></span>
+      <button id="nextPage" type="button">下一页</button>
+    </nav>
     <div id="list" style="display:grid;gap:10px"></div>
   </div>
 
@@ -78,6 +83,9 @@
       return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
     };
 
+    const PAGE_SIZE = 50;
+    let offset = 0;
+    let listVersion = 0;
     let curStatus = 'pending';
     let summary = null;
 
@@ -98,6 +106,8 @@
     }
 
     async function refresh() {
+      listVersion++;
+      showListLoading();
       sessionStorage.setItem('xj_admin_tok', $('tok').value.trim());
       $('statusMsg').textContent = '加载中…';
       try {
@@ -137,57 +147,89 @@
       box.append(t);
     }
 
+    function showListLoading() {
+      $('list').textContent = '正在加载评价…';
+      $('pager').hidden = true;
+    }
+
     async function loadList() {
-      const qs = new URLSearchParams({ status: curStatus, limit: '50' });
+      showListLoading();
+      const version = ++listVersion;
+      const qs = new URLSearchParams({ status: curStatus, limit: String(PAGE_SIZE), offset: String(offset) });
       const qv = $('q').value.trim();
       if (qv) qs.set('q', qv);
-      const data = await api('GET', `/reviews?${qs.toString()}`);
+      let data;
+      try {
+        data = await api('GET', `/reviews?${qs.toString()}`);
+      } catch (err) {
+        if (version === listVersion) {
+          $('pager').hidden = true;
+          $('list').textContent = `评价列表加载失败，请点击连接 / 刷新重试：${err.message}`;
+        }
+        return;
+      }
+      if (version !== listVersion) return;
+      const lastOffset = Math.max(0, (Math.ceil(data.total / PAGE_SIZE) - 1) * PAGE_SIZE);
+      if (offset > lastOffset) {
+        offset = lastOffset;
+        return loadList();
+      }
+      $('pager').hidden = data.total <= PAGE_SIZE;
+      $('prevPage').disabled = offset === 0;
+      $('nextPage').disabled = offset >= lastOffset;
+      $('pageInfo').textContent = `第 ${offset / PAGE_SIZE + 1} / ${lastOffset / PAGE_SIZE + 1} 页 · ${data.total} 条`;
       const list = $('list');
       list.textContent = '';
       if (!data.items || !data.items.length) {
         list.append(el('div', 'card muted', '当前筛选暂无记录。'));
         return;
       }
-      data.items.forEach((r) => {
-        const c = el('article', 'card');
-        const top = el('div', 'row');
-        top.append(el('strong', '', r.testName));
-        if (r.tierCount) top.append(el('span', 'badge', `${r.tierCount}题`));
-        if (r.isPrivate) top.append(el('span', 'badge priv', '私密·永不公开'));
-        top.append(el('span', `badge ${r.status}`, r.status));
-        if (r.rating != null) {
-          const rv = Math.max(0, Math.min(5, Math.round(Number(r.rating) || 0)));
-          top.append(el('span', '', '★'.repeat(rv) + '☆'.repeat(5 - rv)));
-        }
-        if (r.resultCode) top.append(el('span', 'badge', r.resultCode));
-        top.append(el('span', 'muted right', `${r.nickname} · ${fmtTime(r.createdAt)} · #${r.id}`));
-        c.append(top);
+      data.items.forEach(renderItem);
+    }
 
-        if ((r.tags && r.tags.length) || (r.flaggedQs && r.flaggedQs.length)) {
-          const tr = el('div', 'row');
-          tr.style.marginTop = '6px';
-          (r.tags || []).forEach((tg) => tr.append(el('span', 'badge', tg)));
-          (r.flaggedQs || []).forEach((qn) => tr.append(el('span', 'badge pending', `难答第${qn}题`)));
-          c.append(tr);
-        }
-        c.append(el('p', 'comment', r.comment || '（未留文字）'));
-        if (r.authorReply) c.append(el('div', 'reply', `作者回复：${r.authorReply}`));
+    function renderItem(r) {
+      const c = el('article', 'card');
+      const top = el('div', 'row');
+      top.append(el('strong', '', r.testName));
+      if (r.tierCount) top.append(el('span', 'badge', `${r.tierCount}题`));
+      if (r.isPrivate) top.append(el('span', 'badge priv', '私密·永不公开'));
+      top.append(el('span', `badge ${r.status}`, r.status));
+      if (r.rating != null) {
+        const rv = Math.max(0, Math.min(5, Math.round(Number(r.rating) || 0)));
+        top.append(el('span', '', '★'.repeat(rv) + '☆'.repeat(5 - rv)));
+      }
+      if (r.resultCode) top.append(el('span', 'badge', r.resultCode));
+      top.append(el('span', 'muted right', `${r.nickname} · ${fmtTime(r.createdAt)} · #${r.id}`));
+      c.append(top);
 
-        const acts = el('div', 'row');
-        acts.style.marginTop = '8px';
-        const mk = (lbl, fn, cls = '') => { const b = el('button', cls, lbl); b.type = 'button'; b.onclick = fn; acts.append(b); };
-        if (r.status !== 'approved') mk(r.isPrivate ? '标已阅' : '通过公开', () => act('approve', [r.id]), 'primary');
-        if (!r.isPrivate) mk('回复并通过', async () => {
-          const txt = prompt('输入公开回复（留空取消）：', r.authorReply || '');
-          if (txt === null) return;
-          await api('POST', '/reviews/reply', { id: r.id, reply: txt, approve: true });
-          refresh();
-        });
-        if (r.status !== 'hidden') mk('隐藏', () => act('hide', [r.id]));
-        mk('删除', () => { if (confirm(`彻底删除 #${r.id}？`)) act('delete', [r.id]); }, 'danger');
-        c.append(acts);
-        list.append(c);
+      if ((r.tags && r.tags.length) || (r.flaggedQs && r.flaggedQs.length)) {
+        const tr = el('div', 'row');
+        tr.style.marginTop = '6px';
+        (r.tags || []).forEach((tg) => tr.append(el('span', 'badge', tg)));
+        (r.flaggedQs || []).forEach((qn) => tr.append(el('span', 'badge pending', `难答第${qn}题`)));
+        c.append(tr);
+      }
+      c.append(el('p', 'comment', r.comment || '（未留文字）'));
+      if (r.authorReply) c.append(el('div', 'reply', `作者回复：${r.authorReply}`));
+
+      const acts = el('div', 'row');
+      acts.style.marginTop = '8px';
+      const mk = (lbl, fn, cls = '') => { const b = el('button', cls, lbl); b.type = 'button'; b.onclick = fn; acts.append(b); };
+      if (r.status !== 'approved') mk(r.isPrivate ? '标已阅' : '通过公开', () => act('approve', [r.id]), 'primary');
+      if (!r.isPrivate) mk('回复并通过', async () => {
+        const txt = prompt('输入公开回复（留空取消）：', r.authorReply || '');
+        if (!txt?.trim()) return;
+        try {
+          await api('POST', '/reviews/reply', { id: r.id, reply: txt.trim(), approve: true });
+          await refresh();
+        } catch (err) {
+          $('statusMsg').textContent = `回复失败：${err.message}`;
+        }
       });
+      if (r.status !== 'hidden') mk('隐藏', () => act('hide', [r.id]));
+      mk('删除', () => { if (confirm(`彻底删除 #${r.id}？`)) act('delete', [r.id]); }, 'danger');
+      c.append(acts);
+      $('list').append(c);
     }
 
     async function act(action, ids) {
@@ -195,17 +237,26 @@
       refresh();
     }
 
-    $('connectBtn').onclick = refresh;
+    $('prevPage').onclick = () => { offset = Math.max(0, offset - PAGE_SIZE); loadList(); };
+    $('nextPage').onclick = () => { offset += PAGE_SIZE; loadList(); };
+    $('connectBtn').onclick = () => { offset = 0; refresh(); };
     $('ambigToggle').onclick = () => { $('ambigBox').hidden = !$('ambigBox').hidden; };
     $('controls').querySelectorAll('[data-st]').forEach((b) => {
       b.onclick = () => {
         curStatus = b.dataset.st;
+        offset = 0;
         $('controls').querySelectorAll('[data-st]').forEach((x) => x.classList.toggle('on', x === b));
         loadList();
       };
     });
     let qt = 0;
-    $('q').oninput = () => { clearTimeout(qt); qt = setTimeout(loadList, 280); };
+    $('q').oninput = () => {
+      offset = 0;
+      listVersion++;
+      showListLoading();
+      clearTimeout(qt);
+      qt = setTimeout(loadList, 280);
+    };
   })();
   </script>
 </body>

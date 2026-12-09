@@ -14,7 +14,7 @@
     subtitle: '轻量自测站引擎',
     slogan: '不用登录，选一套喜欢的，一两分钟就能出结果。',
     host: (typeof location !== 'undefined' && location.host ? location.host : 'localhost'),
-    version: '1.0.0',
+    version: '1.0.1',
   };
 
   const CATEGORIES = [

@@ -36,6 +36,12 @@ jobs:
           FORCE_COLOR: "1"
         run: node scripts/validate-bank.mjs --strict
 
+      - name: 计分与浏览器回归
+        run: |
+          node --test tests/scoring.cjs
+          npm install --prefix "$RUNNER_TEMP/xj-tests" --no-save --ignore-scripts playwright-core@1.56.1
+          NODE_PATH="$RUNNER_TEMP/xj-tests/node_modules" node --test tests/browser.cjs
+
   backend:
     name: 后端编译 · 集成测试
     runs-on: ubuntu-latest
@@ -48,7 +54,9 @@ jobs:
       - name: 编译检查
         run: python3 -m py_compile backend/app.py backend/test_api.py
       - name: 集成测试
-        run: python3 -B backend/test_api.py
+        run: |
+          python3 -B backend/test_api.py
+          python3 -B backend/test_retention.py
 
   hygiene:
     name: 仓库卫生检查

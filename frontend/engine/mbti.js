@@ -382,6 +382,7 @@
     siteTag = '',
     siteUrl = '',
     storagePrefix = '',
+    ephemeral = false,
     onResult = null,
     onDraftChange = null,
     initialResult = null,
@@ -421,6 +422,7 @@
     };
 
     const readHistory = () => {
+      if (ephemeral) return [];
       const h = readLS(historyKey, []);
       return Array.isArray(h) ? h.filter((x) => x && typeof x === 'object' && typeof x.code === 'string' && x.axes) : [];
     };
@@ -467,7 +469,7 @@
     };
 
     function saveDraft() {
-      if (st.screen !== 'quiz') return;
+      if (ephemeral || st.screen !== 'quiz') return;
       const payload = {
         count: st.count,
         answers: st.answers,
@@ -493,7 +495,7 @@
       st.count = count;
       st.questions = data.selectQuestions(count);
       st.folios = typeof data.selectFolios === 'function' ? data.selectFolios(count) : [];
-      const draft = resume ? readLS(savePrefix + count, null) : null;
+      const draft = resume && !ephemeral ? readLS(savePrefix + count, null) : null;
       if (draft && draft.answers && typeof draft.answers === 'object') {
         const validIds = new Set(st.questions.map((q) => String(q.id)));
         const cleaned = {};
@@ -517,8 +519,10 @@
         st.prevResult = null;
         st.index = 0;
         st.page = 0;
-        delLS(savePrefix + count);
-        if (typeof onDraftChange === 'function') onDraftChange(null);
+        if (!ephemeral) {
+          delLS(savePrefix + count);
+          if (typeof onDraftChange === 'function') onDraftChange(null);
+        }
       }
       st.sheetOpen = false;
       st.screen = 'quiz';
@@ -621,13 +625,15 @@
         res.prevResult = st.prevResult;
       }
       st.prevResult = null;
-      delLS(savePrefix + st.count);
-      if (typeof onDraftChange === 'function') onDraftChange(null);
-      const hist = readHistory();
-      hist.unshift(res);
-      writeLS(historyKey, hist.slice(0, 15));
+      if (!ephemeral) {
+        delLS(savePrefix + st.count);
+        if (typeof onDraftChange === 'function') onDraftChange(null);
+        const hist = readHistory();
+        hist.unshift(res);
+        writeLS(historyKey, hist.slice(0, 15));
+      }
       notify('');
-      if (typeof onResult === 'function') onResult(res, data.PROFILES[res.code] || null);
+      if (typeof onResult === 'function') onResult(res, data.PROFILES[res.code] || null, { persist: !ephemeral });
       st.result = res;
       st.facetsOpen = false;
       st.screen = 'result';
@@ -951,7 +957,7 @@
 
       const grid = el('div', 'mbti-tiers is-tier4');
       TIERS.forEach((t) => {
-        const draft = readLS(savePrefix + t.count, null);
+        const draft = ephemeral ? null : readLS(savePrefix + t.count, null);
         const answered = draft && draft.answers
           ? Object.values(draft.answers).filter((v) => typeof v === 'number' && VALID_VALS.has(v)).length
           : 0;
@@ -1002,7 +1008,7 @@
       if (segmentedScale) {
         const tierNote = el('p', 'xj-tier-note');
         tierNote.append(el('b', null, '支持补测：'), `先做 ${TIERS[0].count} 题速测约 3–4 分钟，喜欢再接着补答，已答题目自动保留，不用重做。`);
-        wrap.append(el('p', 'xj-cover-meta', '4 个题量可选 · 做完短版可接着补题，不用重做 · 不用登录 · 答案只存本机'), tierNote, grid);
+        wrap.append(el('p', 'xj-cover-meta', ephemeral ? '4 个题量可选 · 阅后即焚，本卷不保存进度与结果' : '4 个题量可选 · 做完短版可接着补题，不用重做 · 不用登录 · 答案只存本机'), tierNote, grid);
       } else if (showSpecCard) {
         const cover = el('div', 'xj-cover-grid');
         const mainCol = el('div', 'xj-cover-main');
@@ -1035,7 +1041,11 @@
         const clr = el('button', 'mbti-link-btn', '清空');
         clr.type = 'button';
         clr.addEventListener('click', () => {
-          if (confirm('清空本机保存的 MBTI 测试记录？')) { delLS(historyKey); render(); }
+          if (confirm('清空本机保存的 MBTI 测试记录？')) {
+            delLS(historyKey);
+            if (typeof onClearLocal === 'function') onClearLocal('mbti');
+            render();
+          }
         });
         hHead.append(clr);
         hSec.append(hHead);
@@ -1166,7 +1176,7 @@
         const line = el('div', 'mbti-bar-line');
         const backBtn = el('button', 'mbti-link-btn', '← 返回');
         backBtn.type = 'button';
-        backBtn.title = '返回选档（进度已自动保存在本机）';
+        backBtn.title = ephemeral ? '返回选档（本卷不保存进度）' : '返回选档（进度已自动保存在本机）';
         backBtn.addEventListener('click', () => {
           clearTimeout(st.autoTimer);
           saveDraft();
@@ -1202,7 +1212,7 @@
         const topRow = el('div', 'mbti-bar-top');
         const backBtn = el('button', 'mbti-link-btn', '← 换题量');
         backBtn.type = 'button';
-        backBtn.title = '进度已自动保存在本机';
+        backBtn.title = ephemeral ? '本卷不保存进度' : '进度已自动保存在本机';
         backBtn.addEventListener('click', () => {
           clearTimeout(st.autoTimer);
           saveDraft();
@@ -1500,7 +1510,7 @@
       const prof = data.PROFILES[r.code] || data.PROFILES.INTJ;
       const wrap = el('div', 'mbti-result');
 
-      if (segmentedScale && typeof resultLead === 'function') {
+      if (!ephemeral && segmentedScale && typeof resultLead === 'function') {
         const leadSlot = el('div', 'xj-lit-slot');
         resultLead(leadSlot, r);
         if (leadSlot.childNodes.length) wrap.append(leadSlot);
@@ -1803,7 +1813,7 @@
         upBox.append(el('h3', 'card-title', '保留已答题目，继续补测升级'));
         const nearTxt = near.length
           ? `你当前在 ${near.map(({ a }) => `${a.left}/${a.right}`).join('、')} 上「两种倾向都有」，补答更多场景题能让中线判断更稳。`
-          : `已保存你刚答完的 ${r.count} 题答案，升级到更深档位只需补答新增题目，无需从头再来。`;
+          : `可沿用你刚答完的 ${r.count} 题答案，升级到更深档位只需补答新增题目，无需从头再来。`;
         upBox.append(el('p', 'xj-upgrade-desc', nearTxt));
         const upActs = el('div', 'xj-upgrade-acts');
         higherTiers.forEach((t, idx) => {
@@ -1819,7 +1829,7 @@
 
       // 底部操作
       const acts = el('div', 'mbti-res-acts');
-      const showCard = Boolean(segmentedScale && cardHref);
+      const showCard = Boolean(!ephemeral && segmentedScale && cardHref);
       if (showCard) {
         const cardBtn = el('a', 'btn btn-primary xj-namecard-go', '生成心镜名片 →');
         cardBtn.href = cardHref;
@@ -1860,7 +1870,9 @@
         : '趣味自测，仅作自我观察参考，非临床心理诊断。';
       wrap.append(el('p', 'mbti-disclaimer', discText));
 
-      if (showSpecCard) {
+      if (ephemeral) {
+        wrap.append(el('p', 'xj-privacy-line', '阅后即焚：作答与结果只在当前页面保留。'));
+      } else if (showSpecCard) {
         const pLine = el('div', 'xj-privacy-line');
         pLine.append(el('span', null, '隐私说明：本次答案与结果仅保存在你的浏览器本机存储中，不会自动上传。'));
         const clrBtn = el('button', 'mbti-link-btn', '一键清除本题本机记录');
@@ -1909,7 +1921,7 @@
       else renderResult();
     }
 
-    if (initialResult && typeof initialResult === 'object' && initialResult.code && initialResult.axes) {
+    if (!ephemeral && initialResult && typeof initialResult === 'object' && initialResult.code && initialResult.axes) {
       st.result = initialResult;
       st.screen = 'result';
       render();

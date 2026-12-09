@@ -328,6 +328,15 @@ def test_dev_full_flow(tmp: Path) -> None:
         st, padm, _ = req(base, "GET", "/_game_admin/api/reviews?status=approved", headers=adm)
         assert padm["total"] == 0
 
+        # 即使旧审核台发来空回复，也不能改变公开状态
+        st, _, _ = req(
+            base, "POST", "/_game_admin/api/reviews/reply",
+            {"id": rid1, "reply": "  \u200b ", "approve": True}, adm,
+        )
+        assert st == 400, f"Empty reply unexpectedly approved: {st}"
+        st, pub, _ = req(base, "GET", "/_api/reviews?test_id=demo-rhythm")
+        assert st == 200 and pub["total"] == 0
+
         # 9. Admin reply + approve on rid1
         st, _, _ = req(
             base,

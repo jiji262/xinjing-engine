@@ -352,7 +352,7 @@
           + (scoreMap[d2] || 0) * 0.28
           + (scoreMap[d3] || 0) * 0.16
           + (scoreMap[d4] || 0) * 0.08
-          + (100 - (scoreMap[trickster] || 50)) * 0.12;
+          + (100 - (scoreMap[trickster] ?? 50)) * 0.12;
         return { code: tcode, fit: Math.round(weighted), ...tinfo };
       }).sort((a, b) => b.fit - a.fit);
 
@@ -1121,7 +1121,7 @@
         writeLS(histKey, hist.slice(0, 12));
       }
       notify('');
-      if (typeof onResult === 'function') onResult(res, bank);
+      if (typeof onResult === 'function') onResult(res, bank, { persist: !isEphemeral });
       st.result = res;
       st.screen = 'result';
       render();
@@ -1456,6 +1456,7 @@
         clr.addEventListener('click', () => {
           if (confirm(`清空本机保存的「${bank.title}」记录？`)) {
             delLS(histKey);
+            if (typeof onClearLocal === 'function') onClearLocal(bank.id);
             render();
           }
         });

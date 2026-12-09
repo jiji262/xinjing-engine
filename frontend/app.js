@@ -4,12 +4,11 @@
   'use strict';
 
   const Cat = window.XinjingCatalog;
-  const Charts = window.XinjingCharts;
-  const Engine = window.XinjingEngine;
+  const History = window.XinjingHistory;
   const Feedback = window.XinjingFeedback;
   const BRAND = { siteName: Cat.SITE.name, siteHost: Cat.SITE.host, totalTests: Cat.TESTS.length };
 
-  const GLOBAL_HIST_KEY = 'xinjing:global:history';
+  const GLOBAL_HIST_KEY = History.globalKey;
   const JUST_LIT_KEY = 'xinjing:justLit';
   const FREE_NOTICE_KEY = 'xinjing:free_notice_ack:v1';
   const FREE_NOTICE_CFG_WAIT_MS = 800;
@@ -117,6 +116,10 @@
     } catch {
       toast('复制失败，请手动复制');
     }
+  }
+
+  function loadAsset(name) {
+    return loadScriptOnce(`/${name}?v=${Cat.SITE.version}`);
   }
 
   function loadScriptOnce(src) {
@@ -244,14 +247,13 @@
     writeLS(GLOBAL_HIST_KEY, list.slice(0, 300));
     syncHistBadge();
   }
-  function deleteGlobalEntry(recId) {
-    const list = readGlobalHist().filter((x) => String(x.recId) !== String(recId));
-    writeLS(GLOBAL_HIST_KEY, list);
-    syncHistBadge();
+  function historyHref(entry) {
+    const base = `#/test/${entry.testId}`;
+    const id = History.entryId(entry);
+    return id == null ? base : `${base}?rec=${encodeURIComponent(id)}`;
   }
-  function deleteGlobalByTest(testId) {
-    const list = readGlobalHist().filter((x) => x.testId !== testId);
-    writeLS(GLOBAL_HIST_KEY, list);
+  function clearHistory(testId) {
+    History.clear(testId);
     syncHistBadge();
   }
   function latestByTest() {
@@ -829,7 +831,7 @@
     if (done) {
       const p = el('p', 'xj-mbti-done');
       const a = el('a', null, `上次结果 ${done.code || done.headline || '已测'} · 重看 →`);
-      a.href = `#/test/${t.id}?rec=${encodeURIComponent(done.recId)}`;
+      a.href = historyHref(done);
       p.append(a);
       copy.append(p);
     }
@@ -863,7 +865,7 @@
     if (done) {
       const p = el('p', 'xj-mbti-done');
       const a = el('a', null, `上次结果 ${done.code} · 重看 →`);
-      a.href = `#/test/mbti?rec=${encodeURIComponent(done.recId)}`;
+      a.href = historyHref(done);
       p.append(a);
       copy.append(p);
     }
@@ -903,7 +905,7 @@
     syncMeta();
 
     const doneMap = latestByTest();
-    const drafts = Engine.listAllDrafts();
+    const draft = History.latestDraft(Cat.byId);
     const justId = takeJustLit();
     const volStat = (id) => {
       const list = Cat.TESTS.filter((t) => t.cat === id);
@@ -929,19 +931,16 @@
     ].forEach((txt) => points.append(el('li', null, txt)));
     copy.append(points);
 
-    if (drafts.length) {
-      const top = drafts[0];
-      const dm = Cat.byId[top.testId];
-      if (dm) {
-        const dBar = el('a', 'xj-draft-strip');
-        dBar.href = `#/test/${dm.id}?resume=${top.count}`;
-        dBar.append(
-          el('span', 'xj-draft-dot'),
-          el('span', 'xj-draft-txt', `上次还没答完：${dm.name}（已答 ${top.done} / ${top.count} 题）`),
-          el('span', 'xj-draft-go', '接着答 →')
-        );
-        copy.append(dBar);
-      }
+    if (draft) {
+      const dm = Cat.byId[draft.testId];
+      const dBar = el('a', 'xj-draft-strip');
+      dBar.href = `#/test/${dm.id}?resume=${draft.count}`;
+      dBar.append(
+        el('span', 'xj-draft-dot'),
+        el('span', 'xj-draft-txt', `上次还没答完：${dm.name}（已答 ${draft.done} / ${draft.count} 题）`),
+        el('span', 'xj-draft-go', '接着答 →')
+      );
+      copy.append(dBar);
     }
     copy.append(buildDailyCard(doneMap));
     hero.append(copy, buildAtlasCard(doneMap, justId));
@@ -1256,7 +1255,7 @@
     const recId = params.get('rec');
     let initialResult = null;
     if (recId) {
-      const hit = readGlobalHist().find((x) => x.testId === testId && String(x.recId) === String(recId));
+      const hit = readGlobalHist().find((x) => x.testId === testId && String(History.entryId(x)) === String(recId));
       if (hit && hit.snapshot) initialResult = hit.snapshot;
     }
     const resumeCount = Number(params.get('resume') || 0) || null;
@@ -1279,6 +1278,7 @@
           siteTag: '',
           siteUrl: `${Cat.SITE.host}/#/test/mbti`,
           storagePrefix: 'xinjing:mbti:',
+          ephemeral: tMeta.ephemeralDefault,
           initialResult,
           initialTier: startCount,
           resumeTier: !!startCount,
@@ -1287,9 +1287,10 @@
           segmentedScale: true,
           resultLead,
           cardHref: '#/history',
-          onClearLocal: (tid) => deleteGlobalByTest(tid),
+          onClearLocal: clearHistory,
           renderAfterResult: (slot, res) => (Feedback ? Feedback.mount(slot, { testMeta: tMeta, result: res, flaggedQs: res.flaggedQs || [], toast }) : null),
-          onResult: (res, prof) => {
+          onResult: (res, prof, { persist }) => {
+            if (!persist) return;
             const wasNew = !latestByTest().mbti;
             saveGlobalEntry({
               recId: res.id,
@@ -1312,12 +1313,12 @@
         const rel = buildRelatedStrip('mbti');
         if (rel) wrap.append(rel);
       } else {
-        await loadScriptOnce(`/data/${tMeta.id}.js?v=${Cat.SITE.version}`);
+        await Promise.all(['engine.js', 'charts.js', `data/${tMeta.id}.js`].map(loadAsset));
         if (!stage.isConnected) return;
         const bank = window.XinjingBanks && window.XinjingBanks[tMeta.id];
         if (!bank) throw new Error('题库加载失败');
         stage.innerHTML = '';
-        const handle = Engine.mount(stage, bank, {
+        const handle = window.XinjingEngine.mount(stage, bank, {
           toast,
           copyText,
           brand: BRAND,
@@ -1327,11 +1328,11 @@
           resumeTier: !!startCount,
           resultLead,
           cardHref: '#/history',
-          onClearLocal: (tid) => deleteGlobalByTest(tid),
+          onClearLocal: clearHistory,
           renderAfterResult: (slot, res) => (Feedback ? Feedback.mount(slot, { testMeta: tMeta, result: res, flaggedQs: res.flaggedQs || [], toast }) : null),
           renderRelated: buildRelatedStrip,
-          onResult: (res) => {
-            if (tMeta.ephemeralDefault) return;
+          onResult: (res, _bank, { persist }) => {
+            if (!persist) return;
             const wasNew = !latestByTest()[tMeta.id];
             saveGlobalEntry({
               recId: res.id,
@@ -1369,6 +1370,19 @@
   }
 
   // ==================== 视图：我的名片 & 测过的记录 ====================
+  function clearHistoryButton() {
+    const clrBtn = el('button', 'mbti-link-btn', '全部清空');
+    clrBtn.type = 'button';
+    clrBtn.addEventListener('click', () => {
+      if (confirm('确定清空这台设备上保存的所有测试记录吗？')) {
+        clearHistory();
+        renderHistory();
+        toast('已清空');
+      }
+    });
+    return clrBtn;
+  }
+
   function renderHistory() {
     document.body.dataset.view = 'history';
     setPageMeta('我的名片', '查看保存在这台设备上的全部测试记录，一键保存「心镜名片」长图。');
@@ -1411,6 +1425,10 @@
         a.href = `#/test/${t.id}`;
         row.append(a);
       });
+      if (History.hasTestHistory()) {
+        empty.append(el('p', null, '部分测验还留有单卷记录，可在这里一并清空。'));
+        row.append(clearHistoryButton());
+      }
       empty.append(row);
       wrap.append(empty);
       mainEl.innerHTML = '';
@@ -1431,7 +1449,7 @@
     const grid = el('div', 'xj-pcard-grid');
     orderedLatest.forEach((item) => {
       const a = el('a', 'xj-pcard');
-      a.href = `#/test/${item.testId}?rec=${item.recId}`;
+      a.href = historyHref(item);
       a.style.setProperty('--card-accent', item.accent || '#3f5f57');
       const top = el('div', 'xj-pcard-top');
       top.append(el('span', null, item.testShort || item.testName), el('small', null, String(item.at).slice(5, 10)));
@@ -1447,9 +1465,17 @@
     const cwActs = el('div', 'mbti-res-acts xj-cw-acts');
     const dlBtn = el('button', 'btn btn-primary', '保存名片图片');
     dlBtn.type = 'button';
-    dlBtn.addEventListener('click', () => {
-      Charts.exportCardPosterPng(orderedLatest, BRAND);
-      toast('名片图片已开始下载');
+    dlBtn.addEventListener('click', async () => {
+      dlBtn.disabled = true;
+      try {
+        await loadAsset('charts.js');
+        window.XinjingCharts.exportCardPosterPng(orderedLatest, BRAND);
+        toast('名片图片已开始下载');
+      } catch {
+        toast('名片生成失败，请重试');
+      } finally {
+        dlBtn.disabled = false;
+      }
     });
     const cpBtn = el('button', 'btn btn-ghost', '复制文字');
     cpBtn.type = 'button';
@@ -1468,29 +1494,19 @@
     const hSec = el('section', 'mbti-section xj-all-hist');
     const hHead = el('div', 'mbti-hist-head');
     hHead.append(el('h3', 'card-title', `全部记录（${hist.length}）`));
-    const clrBtn = el('button', 'mbti-link-btn', '全部清空');
-    clrBtn.type = 'button';
-    clrBtn.addEventListener('click', () => {
-      if (confirm('确定清空这台设备上保存的所有测试记录吗？')) {
-        writeLS(GLOBAL_HIST_KEY, []);
-        syncHistBadge();
-        renderHistory();
-        toast('已清空');
-      }
-    });
-    hHead.append(clrBtn);
+    hHead.append(clearHistoryButton());
     hSec.append(hHead);
 
     const ul = el('ul', 'mbti-hist-list');
     hist.forEach((item) => {
       const li = el('li', 'mbti-hist-item xj-hist-row');
       const openA = el('a', 'mbti-hist-open');
-      openA.href = `#/test/${item.testId}?rec=${item.recId}`;
+      openA.href = historyHref(item);
       openA.append(
         el('span', 'xj-hist-tag', item.testShort || item.testName),
         el('strong', 'mbti-hist-code', item.code || item.headline),
         el('span', 'mbti-hist-name', item.subtitle || ''),
-        el('span', 'mbti-hist-meta', `${item.count} 题 · ${Engine.formatTime(item.at)}`),
+        el('span', 'mbti-hist-meta', `${item.count} 题 · ${History.formatTime(item.at)}`),
         el('span', 'mbti-hist-go', '重看 →')
       );
       const delBtn = el('button', 'xj-hist-del', '×');
@@ -1498,7 +1514,8 @@
       delBtn.title = '删除这条记录';
       delBtn.setAttribute('aria-label', `删除 ${item.testName} 记录`);
       delBtn.addEventListener('click', () => {
-        deleteGlobalEntry(item.recId);
+        History.removeEntry(item);
+        syncHistBadge();
         renderHistory();
       });
       li.append(openA, delBtn);

@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import datetime
 import hashlib
 import hmac
@@ -350,8 +351,35 @@ def init_db() -> None:
         c = _open_conn(readonly=False)
         try:
             c.executescript(SCHEMA_SQL)
+            prune_rate_events(c)
         finally:
             c.close()
+
+def prune_rate_events(conn: sqlite3.Connection) -> None:
+    cutoff = int(time.time()) - RATE_RETENTION_SEC
+    conn.execute("DELETE FROM rate_events WHERE created_at <= ?", (cutoff,))
+
+
+@contextmanager
+def rate_event_maintenance(interval: float = 60):
+    stopped = threading.Event()
+
+    def run() -> None:
+        while not stopped.wait(interval):
+            try:
+                with DB_WRITE_LOCK:
+                    prune_rate_events(get_write_conn())
+            except sqlite3.Error as error:
+                print(f"rate_events cleanup failed: {type(error).__name__}", file=sys.stderr)
+
+    worker = threading.Thread(target=run, name="rate-retention", daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        stopped.set()
+        worker.join()
+
 
 _write_conn: sqlite3.Connection | None = None
 
@@ -1203,9 +1231,6 @@ class GameApiHandler(BaseHTTPRequestHandler):
             c = get_write_conn()
             c.execute("BEGIN IMMEDIATE")
             try:
-                # 清理 48h 前的短期限流记录
-                c.execute("DELETE FROM rate_events WHERE created_at < ?", (now - RATE_RETENTION_SEC,))
-
                 # 总行数与待审上限保护
                 total_cnt = c.execute("SELECT COUNT(*) FROM reviews").fetchone()[0]
                 if total_cnt >= MAX_TOTAL_ROWS:
@@ -1516,6 +1541,9 @@ class GameApiHandler(BaseHTTPRequestHandler):
             return
         reply = _clean_display(body.get("reply", ""), 400)
         also_approve = bool(body.get("approve", False))
+        if also_approve and not reply:
+            self._send_json(400, {"error": "empty_reply", "message": "请填写回复，或使用单独的通过操作"})
+            return
         now = int(time.time())
 
         with DB_WRITE_LOCK:
@@ -1632,7 +1660,8 @@ def main() -> None:
     )
     sys.stdout.flush()
     try:
-        srv.serve_forever(poll_interval=0.5)
+        with rate_event_maintenance():
+            srv.serve_forever(poll_interval=0.5)
     finally:
         srv.close_pool()
         srv.server_close()
