@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="心镜">
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="#a8493b"/>
+  <rect x="9" y="9" width="46" height="46" rx="2.5" fill="none" stroke="#faf7ee" stroke-opacity=".68" stroke-width="1.8"/>
+  <text x="32" y="44" text-anchor="middle" font-family="'LXGW WenKai Screen','KaiTi','STKaiti','Songti SC',serif" font-size="34" font-weight="500" fill="#faf7ee">镜</text>
+</svg>

@@ -1,0 +1,31 @@
+name: ✨ 功能建议
+description: 提出新功能、新计分模型或示例题库的想法
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 想解决什么问题
+      description: 现在哪里不方便？谁会用到它？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你设想的方案
+      description: 可以附上草图、字段设计或参考链接
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 考虑过的其他方案
+  - type: checkboxes
+    id: principles
+    attributes:
+      label: 项目原则
+      options:
+        - label: 这个想法不需要引入构建工具、npm 包或 pip 依赖
+        - label: 不会把访客的作答数据上传到服务器
+        - label: 我愿意为此提交 PR

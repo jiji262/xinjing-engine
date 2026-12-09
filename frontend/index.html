@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>心镜 · 轻量自测站引擎</title>
+  <meta name="description" content="心镜 · XinJing Engine：零构建、纯浏览器本地运算的轻量自测站引擎，支持 13 种计分与图表模型、多档补测、PNG 长图导出、隐私阅后即焚与先审后显反馈后端，内置 4 套原创示例题库。">
+  <meta name="keywords" content="心镜,XinJing Engine,自测站引擎,开源测试引擎,性格测试引擎,问卷引擎,雷达图,二维坐标图,本地运算,Vanilla JS,MIT">
+  <link rel="canonical" href="https://your-domain.example.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="心镜 · XinJing Engine">
+  <meta property="og:title" content="心镜 · XinJing Engine 轻量自测站引擎">
+  <meta property="og:description" content="零构建、纯本地运算的开源自测站引擎：多档补测、13 种图表模型、隐私阅后即焚，不用登录，一两分钟出结果。">
+  <meta property="og:url" content="https://your-domain.example.com/">
+  <meta name="theme-color" content="#f3efe4">
+  <meta name="color-scheme" content="light only">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="icon" href="/seal.svg?v=1.0.0" type="image/svg+xml">
+  <link rel="stylesheet" href="/fonts.css?v=1.0.0">
+  <link rel="stylesheet" href="/style.css?v=1.0.0">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "name": "心镜 · XinJing Engine 轻量自测站引擎",
+    "alternateName": "XinJing Engine",
+    "url": "https://your-domain.example.com/",
+    "inLanguage": "zh-CN",
+    "description": "零构建、纯浏览器本地运算的开源轻量自测站引擎，内置 4 套原创示例题库，不用登录，答案只存本机。",
+    "license": "https://opensource.org/licenses/MIT"
+  }
+  </script>
+  <script src="/catalog.js?v=1.0.0" defer></script>
+  <script src="/charts.js?v=1.0.0" defer></script>
+  <script src="/feedback.js?v=1.0.0" defer></script>
+  <script src="/engine.js?v=1.0.0" defer></script>
+  <script src="/app.js?v=1.0.0" defer></script>
+</head>
+<body data-view="home">
+  <a class="skip" href="#main">跳到正文</a>
+
+  <!-- 书眉：电脑 64px 吸顶顶栏 / 平板紧凑顶栏 / 手机 48px（印 + 心镜 + 说明），下缘文武线 -->
+  <header class="menubar" id="menubar">
+    <div class="menubar-in">
+      <a class="menubar-brand" href="#/" aria-label="心镜 · 首页">
+        <span class="brand-seal" aria-hidden="true">镜</span>
+        <span class="brand-name">心镜</span>
+      </a>
+
+      <nav class="menubar-nav" id="menubar-nav" aria-label="主导航">
+        <a href="#/" data-nav="home">首页</a>
+        <a href="#/all" data-nav="all">全部测验</a>
+        <a href="#/history" data-nav="history">我的名片<span class="nav-badge" id="hist-badge" hidden></span></a>
+        <a href="#/about" data-nav="about">说明</a>
+        <a href="#/support" data-nav="support" data-donate-link hidden>奉茶</a>
+      </nav>
+
+      <div class="menubar-tools">
+        <a class="menubar-about" href="#/about" data-nav="about">说明</a>
+        <button class="rand-btn" id="rand-btn" type="button" title="随手挑一套没测过的开始">随手一测</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <noscript>
+      <div class="noscript-box">
+        <h1>心镜 · XinJing Engine 轻量自测站引擎</h1>
+        <p>请开启浏览器 JavaScript 以运行全部自测（所有计分都在你的浏览器本地完成）。</p>
+      </div>
+    </noscript>
+    <div class="stage-boot" id="stage-boot" role="status">打开中<span class="blink">…</span></div>
+  </main>
+
+  <footer class="site-foot">
+    <div class="site-foot-in">
+      <div class="foot-brand">
+        <span class="foot-seal" aria-hidden="true">镜</span>
+        <span>心镜</span>
+        <span class="foot-dot" aria-hidden="true">·</span>
+        <span>不用登录 · 答案只存本机 · 完全免费</span>
+      </div>
+      <nav class="foot-links" aria-label="页脚导航">
+        <a href="#/">首页</a>
+        <a href="#/all">全部测验</a>
+        <a href="#/history">我的名片</a>
+        <a href="#/about">说明</a>
+        <a href="#/support" data-donate-link hidden>奉茶</a>
+      </nav>
+    </div>
+  </footer>
+
+  <!-- 手机端（≤760px）常驻五格底栏：首页 · 全部 · 随手测 · 名片 · 奉茶（未配置赞赏码时换成「说明」） -->
+  <nav class="dock" id="mobile-dock" aria-label="底部导航">
+    <a class="dock-item" href="#/" data-nav="home">
+      <svg class="dock-ico" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 10.6 12 4.2l8 6.4"/><path d="M6.4 9v10.6h11.2V9"/><path d="M10 19.6v-5.2h4v5.2"/></svg>
+      <span class="dock-lbl">首页</span>
+    </a>
+    <a class="dock-item" href="#/all" data-nav="all">
+      <svg class="dock-ico" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="4.2" y="4.2" width="6.6" height="6.6" rx=".8"/><rect x="13.2" y="4.2" width="6.6" height="6.6" rx=".8"/><rect x="4.2" y="13.2" width="6.6" height="6.6" rx=".8"/><rect x="13.2" y="13.2" width="6.6" height="6.6" rx=".8"/></svg>
+      <span class="dock-lbl">全部</span>
+    </a>
+    <button class="dock-item dock-rand" id="dock-rand" type="button" aria-label="随手测：随机挑一套没测过的">
+      <span class="dock-seal" aria-hidden="true">随</span>
+      <span class="dock-lbl">随手测</span>
+    </button>
+    <a class="dock-item" href="#/history" data-nav="history">
+      <svg class="dock-ico" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="3.6" y="5.8" width="16.8" height="12.6" rx="1.2"/><circle cx="9" cy="11.2" r="2"/><path d="M5.9 15.9c.6-1.4 1.7-2.1 3.1-2.1s2.5.7 3.1 2.1M14.4 10.3h3.6M14.4 13.4h3.6"/></svg>
+      <span class="dock-lbl">名片</span>
+      <span class="dock-badge" id="dock-hist-badge" hidden></span>
+    </a>
+    <a class="dock-item" href="#/support" data-nav="support" data-donate-link hidden>
+      <svg class="dock-ico" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 9.6h11v3.9a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 11.1h1.4a2.2 2.2 0 0 1 0 4.4H16"/><path d="M8.6 6.8c0-1 .8-1.4.8-2.4M12.2 6.8c0-1 .8-1.4.8-2.4"/></svg>
+      <span class="dock-lbl">奉茶</span>
+    </a>
+    <a class="dock-item" href="#/about" data-nav="about" data-donate-fallback>
+      <svg class="dock-ico" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 5.2h5.6a2.4 2.4 0 0 1 2.4 2.4v12a2.2 2.2 0 0 0-2.2-1.9H5z"/><path d="M19 5.2h-3.6A2.4 2.4 0 0 0 13 7.6v12a2.2 2.2 0 0 1 2.2-1.9H19z"/></svg>
+      <span class="dock-lbl">说明</span>
+    </a>
+  </nav>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>心镜 · 独立反馈审核台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23a8493b'/%3E%3Crect x='3' y='3' width='26' height='26' rx='2' fill='none' stroke='%23faf7ee' stroke-opacity='.55' stroke-width='1.5'/%3E%3C/svg%3E">
+  <style>
+    :root { --bg:#f3efe4; --card:#faf7ee; --sunk:#ebe5d6; --ink:#1e2a24; --ink2:#444b43; --muted:#646860; --dai:#3f5f57; --seal:#a8493b; --warn:#96633a; --ok:#4e7d5b; --line:rgba(40,44,36,.15); }
+    * { box-sizing: border-box; }
+    body { margin:0; padding:24px 16px 48px; background:var(--bg); color:var(--ink); font:14px/1.6 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; }
+    .wrap { max-width:960px; margin:0 auto; display:grid; gap:14px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:3px; padding:14px 16px; }
+    h1 { margin:0; font-size:20px; }
+    .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    input, select, textarea { font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:2px; padding:6px 9px; }
+    button { font:inherit; padding:6px 12px; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:2px; cursor:pointer; }
+    button.primary { background:var(--ink); color:#faf7ee; border-color:var(--ink); }
+    button.danger { color:var(--seal); border-color:rgba(168,73,59,.4); }
+    button.on { background:var(--dai); color:#faf7ee; border-color:var(--dai); }
+    .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:8px; }
+    .kpi strong { display:block; font-size:20px; font-family:ui-monospace,monospace; }
+    .kpi span { font-size:12px; color:var(--muted); }
+    .badge { font-size:11.5px; padding:1px 7px; border-radius:2px; background:var(--sunk); color:var(--ink2); }
+    .badge.priv { background:rgba(63,95,87,.14); color:var(--dai); }
+    .badge.pending { background:rgba(150,99,58,.14); color:var(--warn); }
+    .badge.approved { background:rgba(78,125,91,.14); color:var(--ok); }
+    .comment { margin:6px 0; font-size:14.5px; white-space:pre-wrap; word-break:break-word; }
+    .reply { padding:6px 10px; background:var(--bg); border-left:2px solid var(--dai); font-size:13px; color:var(--ink2); }
+    .muted { color:var(--muted); font-size:12.5px; }
+    .right { margin-left:auto; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card row">
+      <div>
+        <h1>心镜 · 独立反馈审核台</h1>
+        <span class="muted">仅限内网 / SSH 隧道 / Zero Trust 访问；令牌只存当前标签页 sessionStorage，零 innerHTML 渲染。</span>
+      </div>
+      <div class="row right">
+        <input id="apiBase" value="/_game_admin/api" style="width:170px" aria-label="API 前缀" title="API 前缀（默认同源 /_game_admin/api）">
+        <input id="tok" type="password" placeholder="X-Game-Admin-Token" style="width:210px" aria-label="管理令牌">
+        <button id="connectBtn" class="primary" type="button">连接 / 刷新</button>
+      </div>
+    </div>
+
+    <div id="statusMsg" class="muted"></div>
+    <div id="kpis" class="kpis"></div>
+
+    <div class="card row" id="controls" hidden>
+      <button type="button" data-st="pending" class="on">待审</button>
+      <button type="button" data-st="approved">已公开</button>
+      <button type="button" data-st="private">私密</button>
+      <button type="button" data-st="hidden">已隐藏</button>
+      <button type="button" data-st="all">全部</button>
+      <button type="button" id="ambigToggle" class="right">高歧义题号排行</button>
+      <input id="q" type="search" placeholder="搜正文/昵称/结果码" style="width:180px">
+    </div>
+
+    <div id="ambigBox" class="card" hidden></div>
+    <div id="list" style="display:grid;gap:10px"></div>
+  </div>
+
+  <script>
+  (() => {
+    'use strict';
+    const $ = (id) => document.getElementById(id);
+    const el = (tag, cls, txt) => { const n = document.createElement(tag); if (cls) n.className = cls; if (txt != null) n.textContent = String(txt); return n; };
+    // 后端时间为 UTC ISO（…Z），按审核者本地时区显示
+    const fmtTime = (iso) => {
+      const d = new Date(iso || '');
+      if (Number.isNaN(d.getTime())) return '';
+      const p = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    };
+
+    let curStatus = 'pending';
+    let summary = null;
+
+    const savedTok = sessionStorage.getItem('xj_admin_tok') || '';
+    if (savedTok) $('tok').value = savedTok;
+
+    async function api(method, path, body) {
+      const base = $('apiBase').value.trim().replace(/\/+$/, '');
+      const tok = $('tok').value.trim();
+      const headers = { Accept: 'application/json' };
+      if (tok) headers['X-Game-Admin-Token'] = tok;
+      const opts = { method, headers, cache: 'no-store' };
+      if (body !== undefined) { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+      const r = await fetch(base + path, opts);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.message || d.error || `HTTP ${r.status}`);
+      return d;
+    }
+
+    async function refresh() {
+      sessionStorage.setItem('xj_admin_tok', $('tok').value.trim());
+      $('statusMsg').textContent = '加载中…';
+      try {
+        summary = await api('GET', '/summary');
+        const k = summary.kpi || {};
+        const sys = summary.system || {};
+        $('statusMsg').textContent = `Turnstile: ${sys.turnstileEnabled ? '已启用' : '未配置(fail-closed)'} · 赞赏码: ${sys.donateEnabled ? '已启用' : '隐藏'} · DB: ${(sys.dbBytes / 1024).toFixed(1)} KB`;
+        const box = $('kpis');
+        box.textContent = '';
+        [['待审', k.pending], ['已公开', k.approvedPublic], ['私密', k.privateCount], ['已隐藏', k.hidden], ['实时均分', k.avgRating != null ? `${k.avgRating} ★` : '–'], ['累计', k.total]].forEach(([lb, v]) => {
+          const c = el('div', 'card kpi');
+          c.append(el('strong', '', v ?? 0), el('span', '', lb));
+          box.append(c);
+        });
+        $('controls').hidden = false;
+        renderAmbig();
+        await loadList();
+      } catch (e) {
+        $('statusMsg').textContent = `连接失败：${e.message}`;
+      }
+    }
+
+    function renderAmbig() {
+      const box = $('ambigBox');
+      box.textContent = '';
+      const rows = (summary && summary.topAmbiguous) || [];
+      if (!rows.length) { box.append(el('span', 'muted', '暂无访客标记的难答题号。')); return; }
+      const t = el('table');
+      const hr = el('tr');
+      ['量表', '题号', '被标记次数'].forEach((h) => hr.append(el('th', '', h)));
+      t.append(hr);
+      rows.forEach((r) => {
+        const tr = el('tr');
+        tr.append(el('td', '', `${r.testName} (${r.testId})`), el('td', '', `第 ${r.qNo} 题`), el('td', '', `${r.count} 次`));
+        t.append(tr);
+      });
+      box.append(t);
+    }
+
+    async function loadList() {
+      const qs = new URLSearchParams({ status: curStatus, limit: '50' });
+      const qv = $('q').value.trim();
+      if (qv) qs.set('q', qv);
+      const data = await api('GET', `/reviews?${qs.toString()}`);
+      const list = $('list');
+      list.textContent = '';
+      if (!data.items || !data.items.length) {
+        list.append(el('div', 'card muted', '当前筛选暂无记录。'));
+        return;
+      }
+      data.items.forEach((r) => {
+        const c = el('article', 'card');
+        const top = el('div', 'row');
+        top.append(el('strong', '', r.testName));
+        if (r.tierCount) top.append(el('span', 'badge', `${r.tierCount}题`));
+        if (r.isPrivate) top.append(el('span', 'badge priv', '私密·永不公开'));
+        top.append(el('span', `badge ${r.status}`, r.status));
+        if (r.rating != null) {
+          const rv = Math.max(0, Math.min(5, Math.round(Number(r.rating) || 0)));
+          top.append(el('span', '', '★'.repeat(rv) + '☆'.repeat(5 - rv)));
+        }
+        if (r.resultCode) top.append(el('span', 'badge', r.resultCode));
+        top.append(el('span', 'muted right', `${r.nickname} · ${fmtTime(r.createdAt)} · #${r.id}`));
+        c.append(top);
+
+        if ((r.tags && r.tags.length) || (r.flaggedQs && r.flaggedQs.length)) {
+          const tr = el('div', 'row');
+          tr.style.marginTop = '6px';
+          (r.tags || []).forEach((tg) => tr.append(el('span', 'badge', tg)));
+          (r.flaggedQs || []).forEach((qn) => tr.append(el('span', 'badge pending', `难答第${qn}题`)));
+          c.append(tr);
+        }
+        c.append(el('p', 'comment', r.comment || '（未留文字）'));
+        if (r.authorReply) c.append(el('div', 'reply', `作者回复：${r.authorReply}`));
+
+        const acts = el('div', 'row');
+        acts.style.marginTop = '8px';
+        const mk = (lbl, fn, cls = '') => { const b = el('button', cls, lbl); b.type = 'button'; b.onclick = fn; acts.append(b); };
+        if (r.status !== 'approved') mk(r.isPrivate ? '标已阅' : '通过公开', () => act('approve', [r.id]), 'primary');
+        if (!r.isPrivate) mk('回复并通过', async () => {
+          const txt = prompt('输入公开回复（留空取消）：', r.authorReply || '');
+          if (txt === null) return;
+          await api('POST', '/reviews/reply', { id: r.id, reply: txt, approve: true });
+          refresh();
+        });
+        if (r.status !== 'hidden') mk('隐藏', () => act('hide', [r.id]));
+        mk('删除', () => { if (confirm(`彻底删除 #${r.id}？`)) act('delete', [r.id]); }, 'danger');
+        c.append(acts);
+        list.append(c);
+      });
+    }
+
+    async function act(action, ids) {
+      await api('POST', '/reviews/action', { action, ids });
+      refresh();
+    }
+
+    $('connectBtn').onclick = refresh;
+    $('ambigToggle').onclick = () => { $('ambigBox').hidden = !$('ambigBox').hidden; };
+    $('controls').querySelectorAll('[data-st]').forEach((b) => {
+      b.onclick = () => {
+        curStatus = b.dataset.st;
+        $('controls').querySelectorAll('[data-st]').forEach((x) => x.classList.toggle('on', x === b));
+        loadList();
+      };
+    });
+    let qt = 0;
+    $('q').oninput = () => { clearTimeout(qt); qt = setTimeout(loadList, 280); };
+  })();
+  </script>
+</body>
+</html>

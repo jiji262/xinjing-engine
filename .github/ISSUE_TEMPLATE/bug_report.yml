@@ -1,0 +1,58 @@
+name: 🐛 Bug 反馈
+description: 报告引擎、后端、审核台或部署中的问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先搜索已有 Issue。
+        **安全漏洞请不要在这里公开**，请走仓库 Security → Report a vulnerability 私下报告。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响范围
+      options:
+        - 前端引擎 / 结果页
+        - 题库 / 计分模型
+        - 后端 backend/app.py
+        - 审核台 admin
+        - 部署（Docker / nginx / 人机门）
+        - 工具脚本 scripts/
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 问题描述
+      description: 发生了什么？你期望发生什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 #/test/demo-rhythm?tier=8
+        2. 答完 8 题后点击「补到 16 题」
+        3. 看到……
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 见 frontend/catalog.js 中的 SITE.version 或 CHANGELOG
+      placeholder: "1.0.0"
+  - type: input
+    id: env
+    attributes:
+      label: 浏览器 / 系统 / 部署方式
+      placeholder: "Edge 131 · Windows 11 · docker compose"
+  - type: textarea
+    id: logs
+    attributes:
+      label: 控制台报错或日志
+      description: 请先删除其中的令牌、密钥、IP 等敏感信息
+      render: text

@@ -1,0 +1,34 @@
+[
+  {
+    "id": "demo-rhythm",
+    "name": "生活节律小测（示例）",
+    "shortName": "生活节律",
+    "cat": "dimension",
+    "qMax": 16,
+    "wellbeing": false
+  },
+  {
+    "id": "demo-tea",
+    "name": "今日茶风味测试（示例）",
+    "shortName": "茶风味",
+    "cat": "aesthetic",
+    "qMax": 8,
+    "wellbeing": false
+  },
+  {
+    "id": "demo-spark",
+    "name": "灵感风格小测（示例）",
+    "shortName": "灵感风格",
+    "cat": "style",
+    "qMax": 8,
+    "wellbeing": false
+  },
+  {
+    "id": "demo-calm",
+    "name": "近期状态小憩自查（隐私示例）",
+    "shortName": "小憩自查",
+    "cat": "wellbeing",
+    "qMax": 4,
+    "wellbeing": true
+  }
+]

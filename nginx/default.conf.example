@@ -1,0 +1,254 @@
+# 心镜 · XinJing Engine —— Nginx 示例配置（docker-compose 的 web 服务直接挂载本文件）
+#
+# 上线前请检查：
+#   1. 若前置有 Cloudflare / Caddy / 其他反代，请补充 set_real_ip_from 与 real_ip_header，
+#      保证 $remote_addr 是真实访客 IP（后端限流与人机门 Cookie 子网绑定都依赖它）。
+#   2. 把下方 $xj_invalid_origin 中的 localhost 规则换成你自己的 HTTPS 域名。
+#   3. 需要「进入前人机检测门」时：.env 中 GATE_ENABLED=1 并填好 Turnstile 密钥，
+#      再把 `location = /`、`/catalog.js`、`/data/`、`/engine/` 里的 auth_request（及首页的 error_page）取消注释。
+#      题库 / 引擎 / 目录索引一律 private, no-store：若前置 CDN（如 Cloudflare）缓存了旧的 public 版本，请在 CDN 后台清除一次缓存。
+#   4. /_game_admin/ 在公开域名上一律 404；审核台请走内网、SSH 隧道或受 Zero Trust 保护的独立管理域名。
+#
+# 注意：nginx 的 add_header 在子 location 中一旦出现就不再继承上层，因此每个带 add_header 的
+#       location 都 include 了同一组安全头（见 xj_security_headers 注释块，按需抽成 snippet 文件）。
+
+limit_req_status 429;
+limit_req_zone $binary_remote_addr zone=xj_site:10m rate=30r/s;
+limit_req_zone $binary_remote_addr zone=xj_read:10m rate=20r/s;
+limit_req_zone $binary_remote_addr zone=xj_gate:10m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=xj_gate_page:10m rate=30r/m;
+# 题库文件专用两级限流：真人测一套要 1–5 分钟完全无感；脚本并发遍历全部题库会被秒级 / 分钟级两道桶依次 429
+limit_req_zone $binary_remote_addr zone=xj_bank:10m rate=2r/s;
+limit_req_zone $binary_remote_addr zone=xj_bank_min:10m rate=30r/m;
+
+map $request_method $xj_write_key {
+    default "";
+    POST    $binary_remote_addr;
+}
+limit_req_zone $xj_write_key zone=xj_write:10m rate=3r/m;
+
+# 写接口来源白名单。生产环境请把 localhost 规则替换为你的真实域名，例如：
+#   "~^POST:https://quiz\.example\.com$" 0;
+map "$request_method:$http_origin" $xj_invalid_origin {
+    default                                             0;
+    "~^POST:https?://(localhost|127\.0\.0\.1)(:\d+)?$"  0;
+    "~^POST:"                                           1;
+}
+
+# 恶意爬虫 / AI 采集器 / SEO 采集器 / 无头浏览器 / 脚本抓取库 / 扫描器 / 空 UA 直接 403（作用于首页、目录索引、题库与引擎）。
+# 默认未拦截 curl / wget，方便你在服务器上自测；上线稳定后可把 "curl/|wget/" 加进最后一条规则。
+# 正常浏览器（含微信内置浏览器 MicroMessenger、QQ、Safari、Chrome、Edge、Firefox）与主流搜索引擎、社交链接预览均不命中。
+map $http_user_agent $xj_block_bad_bot {
+    default 0;
+    "~^(?:-|node|Mozilla/[45]\.0)?$" 1;
+    "~*(?:GPTBot|ChatGPT-User|OAI-SearchBot|ClaudeBot|Claude-Web|Claude-User|Claude-SearchBot|anthropic-ai|CCBot|Bytespider|PerplexityBot|Perplexity-User|YouBot|Diffbot|ImagesiftBot|Omgili|meta-externalagent|meta-externalfetcher|FacebookBot|cohere-ai|cohere-training|Timpibot|img2dataset|PanguBot|AI2Bot|iaskspider|Amazonbot|ia_archiver|archive\.org_bot|heritrix)" 1;
+    "~*(?:AhrefsBot|SemrushBot|MJ12bot|DotBot|DataForSeoBot|PetalBot|BLEXBot|serpstatbot|SeekportBot|Barkrowler|MegaIndex)" 1;
+    "~*(?:HeadlessChrome|PhantomJS|Playwright|Puppeteer|Selenium|SlimerJS)" 1;
+    "~*(?:python-|aiohttp|httpx|Scrapy|Go-http-client|Java/|okhttp|Apache-HttpClient|libwww-perl|node-fetch|undici|axios/|PostmanRuntime|PowerShell/|nikto|sqlmap|masscan|zgrab|nuclei|Nmap)" 1;
+}
+
+server {
+    listen 80;
+    server_name _;
+    server_tokens off;
+    absolute_redirect off;   # 302 使用相对地址，避免容器内端口（80）泄漏到跳转链接
+    charset utf-8;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+
+    # ---- xj_security_headers ----
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+
+    # 公开域名绝不暴露管理接口
+    location ^~ /_game_admin/ { return 404; }
+
+    # ---------------- 进入前人机检测门 ----------------
+    # 验证页（宋刻宣纸风格，由后端渲染并带 nonce CSP）
+    location = /_gate {
+        if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+        limit_req zone=xj_gate_page burst=30 nodelay;
+        proxy_hide_header X-Content-Type-Options;   # 后端与 server 级安全头重复，保留 server 级一份
+        proxy_hide_header X-Frame-Options;
+        set $api http://game-api:8096;
+        proxy_pass $api;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Game-Admin-Token "";
+    }
+
+    # Turnstile 校验并签发 HttpOnly Cookie（xj_gate，子网 HMAC 绑定）
+    location = /_gate/verify {
+        if ($request_method != POST) { return 405; }
+        client_max_body_size 4k;
+        limit_req zone=xj_gate burst=5 nodelay;
+        set $api http://game-api:8096;
+        proxy_pass $api;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Game-Admin-Token "";
+    }
+
+    # auth_request 子请求专用：204 放行 / 401 未通过。internal 保证外部无法直接访问。
+    location = /_gate/check {
+        internal;
+        set $api http://game-api:8096;
+        proxy_pass $api;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header X-Game-Admin-Token "";
+    }
+
+    location ^~ /_gate/ { return 404; }
+
+    # 未通过人机门时跳转验证页，验证成功后回到原页面
+    location @xj_gate {
+        add_header Cache-Control "no-store" always;
+        return 302 /_gate?next=$uri;
+    }
+
+    # ---------------- 公开 API ----------------
+    location = /_api/config {
+        if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+        limit_req zone=xj_read burst=40 nodelay;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        set $api http://game-api:8096;
+        proxy_pass $api;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Game-Admin-Token "";
+    }
+
+    location = /_api/stats {
+        if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+        limit_req zone=xj_read burst=40 nodelay;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        set $api http://game-api:8096;
+        proxy_pass $api;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Game-Admin-Token "";
+    }
+
+    location = /_api/reviews {
+        if ($request_method !~ ^(GET|HEAD|POST)$) { return 405; }
+        if ($xj_invalid_origin) { return 403; }
+        client_max_body_size 4k;
+        limit_req zone=xj_read burst=40 nodelay;
+        limit_req zone=xj_write burst=3 nodelay;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        set $api http://game-api:8096;
+        proxy_pass $api;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Game-Admin-Token "";
+    }
+
+    location ^~ /_api/ { return 404; }
+
+    # ---------------- 静态资源 ----------------
+    # 可选赞赏码目录（只放行 wechat / alipay 白名单图片；图片仅存在服务器上，切勿提交到仓库）
+    location ^~ /donate/ {
+        location ~ ^/donate/(wechat|alipay)\.(webp|png|jpg|jpeg)$ {
+            alias /usr/share/nginx/donate/$1.$2;
+            limit_req zone=xj_site burst=30 nodelay;
+            add_header Cache-Control "public, max-age=3600";
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+        return 404;
+    }
+
+    location ^~ /fonts/ {
+        root /usr/share/nginx/html;
+        limit_req zone=xj_site burst=120 nodelay;
+        expires 30d;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # 题库文件：只放行 /data/<小写ID>.js 白名单（其余一律 404）；先限流再（可选）过人机门；
+    # private, no-store 防 CDN 边缘与浏览器落盘，X-Robots-Tag 禁止搜索引擎与 AI 收录
+    location ^~ /data/ {
+        location ~ "^/data/[a-z0-9_-]{1,40}\.js$" {
+            if ($xj_block_bad_bot) { return 403; }
+            limit_req zone=xj_bank burst=8 nodelay;
+            limit_req zone=xj_bank_min burst=24 nodelay;
+            # auth_request /_gate/check;
+            root /usr/share/nginx/html;
+            try_files $uri =404;
+            default_type application/javascript;
+            add_header Cache-Control "private, no-store" always;
+            add_header X-Robots-Tag "noindex, nofollow, noarchive, noai, noimageai" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+        return 404;
+    }
+
+    # 内置引擎（如 MBTI 引擎）：与题库同级保护
+    location ^~ /engine/ {
+        location ~ "^/engine/[a-z0-9_-]{1,40}\.js$" {
+            if ($xj_block_bad_bot) { return 403; }
+            limit_req zone=xj_bank burst=8 nodelay;
+            limit_req zone=xj_bank_min burst=24 nodelay;
+            # auth_request /_gate/check;
+            root /usr/share/nginx/html;
+            try_files $uri =404;
+            default_type application/javascript;
+            add_header Cache-Control "private, no-store" always;
+            add_header X-Robots-Tag "noindex, nofollow, noarchive, noai, noimageai" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+        return 404;
+    }
+
+    # 目录索引：只给（已过人机门的）首页加载
+    location = /catalog.js {
+        if ($xj_block_bad_bot) { return 403; }
+        limit_req zone=xj_site burst=40 nodelay;
+        # auth_request /_gate/check;
+        root /usr/share/nginx/html;
+        try_files /catalog.js =404;
+        default_type application/javascript;
+        add_header Cache-Control "private, no-cache" always;
+        add_header X-Robots-Tag "noindex, nofollow, noarchive, noai, noimageai" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # /index.html 直连会绕过 location = / 的人机门：一律回到 /
+    location = /index.html {
+        return 301 /;
+    }
+
+    location = / {
+        if ($xj_block_bad_bot) { return 403; }
+        # 打开进入前人机检测门：取消下面两行注释，并在 .env 中设置 GATE_ENABLED=1
+        # auth_request /_gate/check;
+        # error_page 401 = @xj_gate;
+        root /usr/share/nginx/html;
+        try_files /index.html =404;
+        limit_req zone=xj_site burst=60 nodelay;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'" always;
+    }
+
+    location / {
+        location ~* (?:/\.|\.(?:tmp|bak|old|swp|swo|orig|py|pyc|db|sqlite|sql|log|sh|env|ini|pem|key|md|example)$) { return 404; }
+        root /usr/share/nginx/html;
+        try_files $uri =404;
+        limit_req zone=xj_site burst=80 nodelay;
+        add_header Cache-Control "public, max-age=3600";
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+}

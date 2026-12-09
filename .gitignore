@@ -1,0 +1,56 @@
+# ---- 环境变量与密钥（切勿提交）----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.hmac_secret
+
+# ---- 运行时数据与 SQLite WAL ----
+# 只忽略仓库根目录（及 backend/ 下）的运行时 data/，不能写成裸 data/，否则会误伤 frontend/data/ 示例题库
+/data/
+/backend/data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+blocked-words.txt
+
+# ---- 赞赏收款码（只放在服务器上，永远不要提交真实收款码！）----
+donate/*
+!donate/.gitkeep
+
+# ---- 私有题库（自建站点时放在这里，不进入公开仓库）----
+frontend/data/private/
+frontend/engine/mbti-data.js
+private-banks/
+
+# ---- 私有 nginx 片段 ----
+nginx/private/
+nginx/*.conf
+!nginx/default.conf.example
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ---- Node（本项目零依赖，以防万一）----
+node_modules/
+npm-debug.log*
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- 临时文件 ----
+*.log
+*.tmp
+*.bak
+*.orig

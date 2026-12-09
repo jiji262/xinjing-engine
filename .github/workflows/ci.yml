@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: 前端语法 · 样式 · 题库校验
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: JavaScript 语法检查
+        run: |
+          set -euo pipefail
+          find frontend scripts admin -type f \( -name '*.js' -o -name '*.mjs' \) -print0 \
+            | xargs -0 -n1 node --check
+          echo "all scripts parsed OK"
+      - name: CSS 括号成对检查
+        run: node scripts/check-css.mjs
+      - name: 题库校验
+        env:
+          FORCE_COLOR: "1"
+        run: node scripts/validate-bank.mjs --strict
+
+  backend:
+    name: 后端编译 · 集成测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 编译检查
+        run: python3 -m py_compile backend/app.py backend/test_api.py
+      - name: 集成测试
+        run: python3 -B backend/test_api.py
+
+  hygiene:
+    name: 仓库卫生检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: 禁止提交密钥、数据库与收款码
+        run: |
+          set -euo pipefail
+          bad=$(git ls-files | grep -E '(^|/)\.env$|\.db$|\.sqlite3?$|\.hmac_secret$|^donate/.+\.(png|jpe?g|webp)$|__pycache__/' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::发现不应提交的文件："; echo "$bad"; exit 1
+          fi
+          echo "clean"

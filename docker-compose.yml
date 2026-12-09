@@ -1,0 +1,76 @@
+# 心镜 · XinJing Engine —— 一键自托管 Docker Compose
+# 用法：cp .env.example .env && mkdir -p data && chown -R 1001:1001 data && docker compose up -d
+# 说明：game-api 只读根文件系统、丢弃全部 capabilities、非 root 运行；web 仅绑定 127.0.0.1，建议再由外层 HTTPS 反代暴露。
+
+name: xinjing
+
+services:
+  game-api:
+    image: python:3.12-alpine
+    restart: unless-stopped
+    user: "1001:1001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 64
+    cpus: "0.50"
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    environment:
+      TZ: Asia/Shanghai
+      PYTHONDONTWRITEBYTECODE: "1"
+      GAME_ENV: ${GAME_ENV:-prod}
+      GAME_API_PORT: "8096"
+      GAME_DB_PATH: /data/game.db
+      GAME_HMAC_SECRET_PATH: /data/.hmac_secret
+      GAME_BLOCKED_WORDS_PATH: /data/blocked-words.txt
+      GAME_DONATE_DIR: /donate
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      TURNSTILE_HOSTNAMES: ${TURNSTILE_HOSTNAMES:-localhost}
+      GAME_ADMIN_TOKEN: ${GAME_ADMIN_TOKEN:-}
+      # 进入前人机检测门（需同时配置 Turnstile 密钥，并在 nginx 配置中打开 auth_request 开关）
+      GATE_ENABLED: ${GATE_ENABLED:-0}
+      GATE_TTL_SEC: ${GATE_TTL_SEC:-43200}
+      GATE_COOKIE_DOMAIN: ${GATE_COOKIE_DOMAIN:-}
+      GATE_BRANDS: ${GATE_BRANDS:-}
+      DONATE_ENABLED: ${DONATE_ENABLED:-false}
+      DONATE_NOTE: ${DONATE_NOTE:-本站全部测试与结果长图永久免费、免登录。若它曾带给你一点启发，随喜即可。}
+    command: ["python3", "-B", "/app/app.py"]
+    volumes:
+      - ./backend:/app:ro
+      - ./data:/data
+      - ./donate:/donate:ro
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8096/_api/health', timeout=3).read()\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  web:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8080}:80"
+    volumes:
+      - ./nginx/default.conf.example:/etc/nginx/conf.d/default.conf:ro
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./donate:/usr/share/nginx/donate:ro
+    depends_on:
+      - game-api
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

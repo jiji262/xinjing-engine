@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 🔒 安全漏洞（私下报告）
+    url: https://docs.github.com/zh/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability
+    about: 请通过仓库 Security 标签页私下报告，不要在公开 Issue 中披露细节
+  - name: 💬 LINUX DO 社区讨论
+    url: https://linux.do
+    about: 使用心得、部署交流欢迎来 LINUX DO 聊
